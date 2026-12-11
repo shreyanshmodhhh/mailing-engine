@@ -2,31 +2,43 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const crypto = require('crypto');
 const nodemailer = require('nodemailer');
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 8080;
 
-// Ensure local logs directory exists (Private to server admin only)
-const LOGS_DIR = path.join(__dirname, 'logs');
-if (!fs.existsSync(LOGS_DIR)) {
-  fs.mkdirSync(LOGS_DIR, { recursive: true });
+// Ensure logs directory exists; fall back to /tmp on read-only cloud filesystems (e.g. App Engine)
+let LOG_FILE = null;
+try {
+  const logsDir = path.join(__dirname, 'logs');
+  if (!fs.existsSync(logsDir)) {
+    fs.mkdirSync(logsDir, { recursive: true });
+  }
+  LOG_FILE = path.join(logsDir, 'emails.log');
+} catch (_) {
+  try {
+    const tmpLogsDir = path.join(os.tmpdir(), 'mailing-engine-logs');
+    if (!fs.existsSync(tmpLogsDir)) {
+      fs.mkdirSync(tmpLogsDir, { recursive: true });
+    }
+    LOG_FILE = path.join(tmpLogsDir, 'emails.log');
+  } catch (__) {
+    LOG_FILE = null;
+  }
 }
-const LOG_FILE = path.join(LOGS_DIR, 'emails.log');
 
-// Private logging function: ONLY visible in your local terminal/Render console and private log file
+// Private logging function: ONLY visible in server console and private log file
 function appendLog(line) {
   const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 19);
   const formattedLine = `[${timestamp}] ${line}`;
   
-  // 1. Prints strictly to your private terminal / Render backend dashboard
   console.log(formattedLine);
 
-  // 2. Saves to private local disk file (never exposed on web)
-  fs.appendFile(LOG_FILE, formattedLine + '\n', (err) => {
-    if (err) console.error('Failed to write to private log file:', err);
-  });
+  if (LOG_FILE) {
+    fs.appendFile(LOG_FILE, formattedLine + '\n', () => {});
+  }
 }
 
 // Middleware
@@ -65,9 +77,13 @@ setInterval(() => {
   }
 }, 10 * 60 * 1000);
 
-// Root redirect
+// Root redirect & health check
 app.get('/', (req, res) => {
   res.redirect('/login.html');
+});
+
+app.get('/health', (req, res) => {
+  res.status(200).send('OK');
 });
 
 // Login endpoint
@@ -419,11 +435,11 @@ app.get('/jobStatus/:jobId', (req, res) => {
 });
 
 // Start server
-app.listen(PORT, () => {
+app.listen(PORT, '0.0.0.0', () => {
   appendLog(`===========================================`);
   appendLog(` Mailing Engine running securely on:`);
-  appendLog(` http://localhost:${PORT}/login.html`);
-  appendLog(` http://localhost:${PORT}/sendGmail.html`);
+  appendLog(` http://0.0.0.0:${PORT}/login.html`);
+  appendLog(` http://0.0.0.0:${PORT}/sendGmail.html`);
   appendLog(` (Logs are strictly PRIVATE to terminal only)`);
   appendLog(`===========================================`);
 });
