@@ -138,18 +138,41 @@ app.post('/loginForm', (req, res) => {
   return res.status(401).json({ message: 'Invalid username or password.' });
 });
 
-function stripHtmlToText(html) {
-  return (html || '')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/p>/gi, '\n\n')
-    .replace(/<\/div>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
+function cleanCopyPasteText(str) {
+  return (str || '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+function resolveSpintax(str) {
+  if (!str) return '';
+  let result = str;
+  const pattern = /\{([^{}]*\|[^{}]*)\}/;
+  let guard = 0;
+  while (pattern.test(result) && guard < 100) {
+    result = result.replace(/\{([^{}]*\|[^{}]*)\}/g, (_, choices) => {
+      const options = choices.split('|');
+      return options[Math.floor(Math.random() * options.length)];
+    });
+    guard++;
+  }
+  return result;
+}
+
+function stripHtmlToText(html) {
+  return cleanCopyPasteText(
+    (html || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/p>/gi, '\n\n')
+      .replace(/<\/div>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+  );
 }
 
 function escapeHtml(str) {
@@ -162,8 +185,8 @@ function escapeHtml(str) {
 
 function buildEmailPayloads({ isEditor, htmlBody, realBody, firstName, addGreetings, addClosing, addSuggestions }) {
   const senderName = (firstName || 'Sender').trim();
-  const rawHtml = (htmlBody || '').trim();
-  const baseText = (realBody || stripHtmlToText(rawHtml)).trim();
+  const rawHtml = resolveSpintax((htmlBody || '').replace(/\u00a0|&nbsp;/gi, ' ').trim());
+  const baseText = cleanCopyPasteText(resolveSpintax(realBody || '') || stripHtmlToText(rawHtml));
   const inspectText = baseText.toLowerCase();
 
   const alreadyHasGreeting = /^(hi|hello|hey|dear|greetings)\b/i.test(inspectText);
@@ -175,7 +198,7 @@ function buildEmailPayloads({ isEditor, htmlBody, realBody, firstName, addGreeti
 
   if (isEditor) {
     let htmlContent = rawHtml || `<p>${escapeHtml(baseText).replace(/\n/g, '<br>')}</p>`;
-    let textContent = baseText;
+    let textContent = rawHtml ? stripHtmlToText(rawHtml) : baseText;
 
     if (addGreetings && !alreadyHasGreeting) {
       htmlContent = `<p>${pickedGreeting}</p>${htmlContent}`;
@@ -345,7 +368,7 @@ app.post('/sendGmail', (req, res) => {
         const mailOptions = {
           from: `"${cleanFirstName || cleanSentFrom}" <${cleanSentFrom}>`,
           to: recipient,
-          subject: cleanSubject,
+          subject: cleanCopyPasteText(resolveSpintax(cleanSubject)),
           ...messageContent
         };
 
@@ -364,9 +387,9 @@ app.post('/sendGmail', (req, res) => {
         appendLog(`[FAILED]  ${indexStr} -> Failed to: ${recipient} | Error: ${errMsg}`);
       }
 
-      // Natural random delay between emails if enabled (1.5s - 3.0s)
+      // Natural random delay between emails if enabled (2.0s - 4.5s)
       if (shouldDelay && i < eMails.length - 1) {
-        const delayMs = 1500 + Math.floor(Math.random() * 1500);
+        const delayMs = 2000 + Math.floor(Math.random() * 2500);
         appendLog(`[INFO] Delaying ${(delayMs / 1000).toFixed(1)}s before next recipient...`);
         await new Promise(resolve => setTimeout(resolve, delayMs));
       }
