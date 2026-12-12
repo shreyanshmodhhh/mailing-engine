@@ -345,11 +345,7 @@ app.post('/sendGmail', (req, res) => {
         const mailOptions = {
           from: `"${cleanFirstName || cleanSentFrom}" <${cleanSentFrom}>`,
           to: recipient,
-          replyTo: cleanSentFrom,
           subject: cleanSubject,
-          headers: {
-            'X-Entity-Ref-ID': crypto.randomUUID()
-          },
           ...messageContent
         };
 
